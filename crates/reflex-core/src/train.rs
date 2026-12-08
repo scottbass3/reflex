@@ -98,10 +98,20 @@ impl TrainConfig {
         let d = TrainConfig::default();
         match name {
             "default" => Some(d),
-            "fast" => Some(TrainConfig { d: 32, layers: 2, ff: 64, max_steps: 5_000, ..d }),
-            "small-data" => {
-                Some(TrainConfig { sigma: 0.3, dropout: 0.1, noise: 0.1, weight_decay: 0.05, ..d })
-            }
+            "fast" => Some(TrainConfig {
+                d: 32,
+                layers: 2,
+                ff: 64,
+                max_steps: 5_000,
+                ..d
+            }),
+            "small-data" => Some(TrainConfig {
+                sigma: 0.3,
+                dropout: 0.1,
+                noise: 0.1,
+                weight_decay: 0.05,
+                ..d
+            }),
             _ => None,
         }
     }
@@ -164,10 +174,13 @@ fn split(data: &Dataset, share: f32, rng: &mut StdRng) -> (Vec<usize>, Vec<usize
     (train, val)
 }
 
+/// Callback receiving the training progress.
+type ProgressFn<'a> = Box<dyn FnMut(&Progress) + 'a>;
+
 /// Trains a model on a dataset.
 pub struct Trainer<'a> {
     cfg: TrainConfig,
-    on_progress: Option<Box<dyn FnMut(&Progress) + 'a>>,
+    on_progress: Option<ProgressFn<'a>>,
 }
 
 impl<'a> Trainer<'a> {
@@ -188,22 +201,32 @@ impl<'a> Trainer<'a> {
         }
         let labels = data.labels();
         if labels.len() < 2 {
-            return Err(Error::Invalid(format!("at least two distinct labels are needed, found {labels:?}")));
+            return Err(Error::Invalid(format!(
+                "at least two distinct labels are needed, found {labels:?}"
+            )));
         }
         if !(0.0..1.0).contains(&c.validation) || c.validation == 0.0 {
             return Err(Error::Invalid("validation must be between 0 and 1".into()));
         }
         if c.d % c.heads != 0 {
-            return Err(Error::Invalid(format!("d ({}) must be a multiple of heads ({})", c.d, c.heads)));
+            return Err(Error::Invalid(format!(
+                "d ({}) must be a multiple of heads ({})",
+                c.d, c.heads
+            )));
         }
         let label_ix: HashMap<&str, u32> = labels.iter().enumerate().map(|(i, l)| (l.as_str(), i as u32)).collect();
         let mut rng = StdRng::seed_from_u64(c.seed);
         let (tr, va) = split(data, c.validation, &mut rng);
-        let opts = SchemaOptions { anchors: c.anchors, pairs: c.pair_relations };
+        let opts = SchemaOptions {
+            anchors: c.anchors,
+            pairs: c.pair_relations,
+        };
         let schema = Schema::fit(tr.iter().map(|&i| &data.examples[i].input), opts);
-        let enc = |ix: &[usize]| -> Vec<Encoded> { ix.iter().map(|&i| schema.encode(&data.examples[i].input)).collect() };
+        let enc =
+            |ix: &[usize]| -> Vec<Encoded> { ix.iter().map(|&i| schema.encode(&data.examples[i].input)).collect() };
         let (etr, eva) = (enc(&tr), enc(&va));
-        let label_of = |ix: &[usize]| -> Vec<u32> { ix.iter().map(|&i| label_ix[data.examples[i].label.as_str()]).collect() };
+        let label_of =
+            |ix: &[usize]| -> Vec<u32> { ix.iter().map(|&i| label_ix[data.examples[i].label.as_str()]).collect() };
         let (ytr, yva) = (label_of(&tr), label_of(&va));
         let wtr: Vec<f32> = tr.iter().map(|&i| data.examples[i].weight).collect();
         let wva: Vec<f32> = va.iter().map(|&i| data.examples[i].weight).collect();
@@ -228,7 +251,13 @@ impl<'a> Trainer<'a> {
         let n_params: usize = vars.iter().map(|(_, v)| v.elem_count()).sum();
         let mut opt = AdamW::new(
             vars.iter().map(|(_, v)| v.clone()).collect(),
-            ParamsAdamW { lr: c.learning_rate, beta1: 0.9, beta2: 0.98, eps: 1e-8, weight_decay: c.weight_decay },
+            ParamsAdamW {
+                lr: c.learning_rate,
+                beta1: 0.9,
+                beta2: 0.98,
+                eps: 1e-8,
+                weight_decay: c.weight_decay,
+            },
         )?;
         let workers = threads(c.threads);
         let bs = c.batch.min(etr.len()).max(1);
@@ -250,7 +279,11 @@ impl<'a> Trainer<'a> {
                 for window in order.chunks(bs * 32) {
                     let mut w = window.to_vec();
                     w.sort_by_key(|&i| etr[i].slots.len());
-                    batches.extend(w.chunks(bs).filter(|ch| ch.len() == bs || order.len() < bs).map(|ch| ch.to_vec()));
+                    batches.extend(
+                        w.chunks(bs)
+                            .filter(|ch| ch.len() == bs || order.len() < bs)
+                            .map(|ch| ch.to_vec()),
+                    );
                 }
                 batches.shuffle(&mut rng);
                 pos = 0;
@@ -268,8 +301,13 @@ impl<'a> Trainer<'a> {
                         s.spawn(move || -> Result<(GradStore, f64)> {
                             let rng = RefCell::new(StdRng::seed_from_u64(seed));
                             let docs: Vec<&Encoded> = ch.iter().map(|&i| &etr[i]).collect();
-                            let y = Tensor::from_vec(ch.iter().map(|&i| ytr[i]).collect::<Vec<u32>>(), (ch.len(), 1), dev)?;
-                            let wt = Tensor::from_vec(ch.iter().map(|&i| wtr[i] / total_w).collect::<Vec<f32>>(), ch.len(), dev)?;
+                            let y =
+                                Tensor::from_vec(ch.iter().map(|&i| ytr[i]).collect::<Vec<u32>>(), (ch.len(), 1), dev)?;
+                            let wt = Tensor::from_vec(
+                                ch.iter().map(|&i| wtr[i] / total_w).collect::<Vec<f32>>(),
+                                ch.len(),
+                                dev,
+                            )?;
                             let bt = Batch::new(&docs, schema, net.cfg.pair_rel, dev)?;
                             let logp = candle_nn::ops::log_softmax(&net.forward(&bt, &Mode::Train(&rng))?, D::Minus1)?;
                             let nll = logp.gather(&y, 1)?.squeeze(1)?.neg()?;
@@ -285,7 +323,9 @@ impl<'a> Trainer<'a> {
                         })
                     })
                     .collect();
-                hs.into_iter().map(|h| h.join().expect("training thread panicked")).collect()
+                hs.into_iter()
+                    .map(|h| h.join().expect("training thread panicked"))
+                    .collect()
             });
             let mut stores = Vec::with_capacity(results.len());
             let mut loss_v = 0.0;
@@ -411,11 +451,17 @@ mod tests {
 
     #[test]
     fn split_keeps_groups_together() {
-        let ex: Vec<Example> = (0..100).map(|i| Example::new(json!({"i": i}), "a").with_group(format!("g{}", i / 10))).collect();
+        let ex: Vec<Example> = (0..100)
+            .map(|i| Example::new(json!({"i": i}), "a").with_group(format!("g{}", i / 10)))
+            .collect();
         let (tr, va) = split(&Dataset::new(ex.clone()), 0.2, &mut StdRng::seed_from_u64(3));
         assert_eq!(tr.len() + va.len(), 100);
         assert_eq!(va.len(), 20);
-        let g = |v: &[usize]| v.iter().map(|&i| ex[i].group.clone().unwrap()).collect::<std::collections::HashSet<_>>();
+        let g = |v: &[usize]| {
+            v.iter()
+                .map(|&i| ex[i].group.clone().unwrap())
+                .collect::<std::collections::HashSet<_>>()
+        };
         assert!(g(&tr).is_disjoint(&g(&va)));
     }
 

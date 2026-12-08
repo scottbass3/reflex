@@ -26,7 +26,13 @@ pub fn example(rng: &mut StdRng) -> (Value, &'static str) {
         }
     }
     let rel = best.unwrap().1;
-    let label = if rel.abs() <= 20.0 { "ahead" } else if rel > 0.0 { "left" } else { "right" };
+    let label = if rel.abs() <= 20.0 {
+        "ahead"
+    } else if rel > 0.0 {
+        "left"
+    } else {
+        "right"
+    };
     items.swap(0, rng.gen_range(0..n));
     let input = json!({
         "agent": {"x": (ax * 10.0).round() / 10.0, "y": (ay * 10.0).round() / 10.0, "heading": heading.round()},

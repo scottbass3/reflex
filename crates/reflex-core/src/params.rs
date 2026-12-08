@@ -17,7 +17,7 @@ pub(crate) enum Init {
 }
 
 enum Source {
-    Fresh { vm: VarMap, rng: Mutex<StdRng> },
+    Fresh { vm: VarMap, rng: Box<Mutex<StdRng>> },
     Loaded(HashMap<String, Tensor>),
 }
 
@@ -38,25 +38,49 @@ pub(crate) fn normal(rng: &mut StdRng) -> f32 {
 
 impl Params {
     pub fn fresh(rng: StdRng, dev: &Device) -> Params {
-        let src = Source::Fresh { vm: VarMap::new(), rng: Mutex::new(rng) };
-        Params { src: Arc::new(src), dev: dev.clone(), prefix: String::new() }
+        let src = Source::Fresh {
+            vm: VarMap::new(),
+            rng: Box::new(Mutex::new(rng)),
+        };
+        Params {
+            src: Arc::new(src),
+            dev: dev.clone(),
+            prefix: String::new(),
+        }
     }
 
     pub fn loaded(tensors: HashMap<String, Tensor>, dev: &Device) -> Params {
-        Params { src: Arc::new(Source::Loaded(tensors)), dev: dev.clone(), prefix: String::new() }
+        Params {
+            src: Arc::new(Source::Loaded(tensors)),
+            dev: dev.clone(),
+            prefix: String::new(),
+        }
     }
 
     pub fn pp(&self, name: &str) -> Params {
-        let prefix = if self.prefix.is_empty() { name.to_string() } else { format!("{}.{name}", self.prefix) };
-        Params { src: self.src.clone(), dev: self.dev.clone(), prefix }
+        let prefix = if self.prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{}.{name}", self.prefix)
+        };
+        Params {
+            src: self.src.clone(),
+            dev: self.dev.clone(),
+            prefix,
+        }
     }
 
     /// The trainable variables, sorted by name (training only).
     pub fn vars(&self) -> Vec<(String, Var)> {
         match &*self.src {
             Source::Fresh { vm, .. } => {
-                let mut v: Vec<(String, Var)> =
-                    vm.data().lock().expect("var map").iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                let mut v: Vec<(String, Var)> = vm
+                    .data()
+                    .lock()
+                    .expect("var map")
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
                 v.sort_by(|a, b| a.0.cmp(&b.0));
                 v
             }
@@ -66,10 +90,16 @@ impl Params {
 
     pub fn get(&self, shape: impl Into<Shape>, name: &str, init: Init) -> Result<Tensor> {
         let shape = shape.into();
-        let full = if self.prefix.is_empty() { name.to_string() } else { format!("{}.{name}", self.prefix) };
+        let full = if self.prefix.is_empty() {
+            name.to_string()
+        } else {
+            format!("{}.{name}", self.prefix)
+        };
         match &*self.src {
             Source::Loaded(m) => {
-                let t = m.get(&full).ok_or_else(|| candle_core::Error::Msg(format!("missing tensor {full}")))?;
+                let t = m
+                    .get(&full)
+                    .ok_or_else(|| candle_core::Error::Msg(format!("missing tensor {full}")))?;
                 if t.shape() != &shape {
                     candle_core::bail!("tensor {full}: shape {:?}, expected {:?}", t.shape(), shape);
                 }

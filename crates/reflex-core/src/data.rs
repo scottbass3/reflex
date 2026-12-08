@@ -18,7 +18,12 @@ pub struct Example {
 
 impl Example {
     pub fn new(input: Value, label: impl Into<String>) -> Example {
-        Example { input, label: label.into(), group: None, weight: 1.0 }
+        Example {
+            input,
+            label: label.into(),
+            group: None,
+            weight: 1.0,
+        }
     }
 
     pub fn with_group(mut self, group: impl Into<String>) -> Example {
@@ -36,13 +41,24 @@ impl Example {
             Value::Bool(b) => Some(b.to_string()),
             _ => None,
         };
-        let label = v.get("label").and_then(as_text).ok_or("missing or invalid \"label\" (string or number)")?;
+        let label = v
+            .get("label")
+            .and_then(as_text)
+            .ok_or("missing or invalid \"label\" (string or number)")?;
         let group = v.get("group").and_then(as_text);
         let weight = match v.get("weight") {
             None | Some(Value::Null) => 1.0,
-            Some(w) => w.as_f64().filter(|w| *w >= 0.0).ok_or("\"weight\" must be a non-negative number")? as f32,
+            Some(w) => w
+                .as_f64()
+                .filter(|w| *w >= 0.0)
+                .ok_or("\"weight\" must be a non-negative number")? as f32,
         };
-        Ok(Example { input, label, group, weight })
+        Ok(Example {
+            input,
+            label,
+            group,
+            weight,
+        })
     }
 }
 
@@ -60,7 +76,10 @@ impl Dataset {
     /// Reads a JSON Lines file; blank lines are skipped.
     pub fn from_jsonl(path: impl AsRef<Path>) -> Result<Dataset> {
         let path = path.as_ref();
-        let io = |source| Error::Io { path: path.to_path_buf(), source };
+        let io = |source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        };
         let f = std::fs::File::open(path).map_err(io)?;
         let mut examples = Vec::new();
         for (i, line) in std::io::BufReader::new(f).lines().enumerate() {
@@ -68,7 +87,11 @@ impl Dataset {
             if line.trim().is_empty() {
                 continue;
             }
-            let data = |msg: String| Error::Data { path: path.to_path_buf(), line: i + 1, msg };
+            let data = |msg: String| Error::Data {
+                path: path.to_path_buf(),
+                line: i + 1,
+                msg,
+            };
             let v: Value = serde_json::from_str(&line).map_err(|e| data(e.to_string()))?;
             examples.push(Example::from_value(v).map_err(|m| data(m.to_string()))?);
         }

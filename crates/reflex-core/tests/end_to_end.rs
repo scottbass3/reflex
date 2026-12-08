@@ -4,11 +4,24 @@ use common::nearest;
 use reflex_core::{Dataset, Example, Model, TrainConfig, Trainer};
 
 fn data(n: usize, seed: u64) -> Dataset {
-    Dataset::new(nearest::dataset(n, seed).into_iter().map(|(x, y)| Example::new(x, y)).collect())
+    Dataset::new(
+        nearest::dataset(n, seed)
+            .into_iter()
+            .map(|(x, y)| Example::new(x, y))
+            .collect(),
+    )
 }
 
 fn small() -> TrainConfig {
-    TrainConfig { d: 32, layers: 2, ff: 64, max_steps: 300, batch: 128, threads: 4, ..TrainConfig::default() }
+    TrainConfig {
+        d: 32,
+        layers: 2,
+        ff: 64,
+        max_steps: 300,
+        batch: 128,
+        threads: 4,
+        ..TrainConfig::default()
+    }
 }
 
 #[test]
@@ -35,7 +48,13 @@ fn learns_saves_and_reloads() {
 #[test]
 fn same_seed_same_model() {
     let train = data(600, 4);
-    let cfg = TrainConfig { max_steps: 100, dropout: 0.1, noise: 0.1, pair_relations: true, ..small() };
+    let cfg = TrainConfig {
+        max_steps: 100,
+        dropout: 0.1,
+        noise: 0.1,
+        pair_relations: true,
+        ..small()
+    };
     let a = Trainer::new(cfg.clone()).fit(&train).unwrap();
     let b = Trainer::new(cfg).fit(&train).unwrap();
     for (x, _) in nearest::dataset(10, 5) {

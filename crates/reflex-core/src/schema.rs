@@ -75,7 +75,10 @@ fn raw_tokens(doc: &Value) -> Vec<RawToken> {
                 Value::Object(_) | Value::Array(_) => flatten(x, &slot, &mut leaves),
                 _ => flatten(x, &format!("{slot}.value"), &mut leaves),
             }
-            toks.push(RawToken { slot: slot.clone(), leaves });
+            toks.push(RawToken {
+                slot: slot.clone(),
+                leaves,
+            });
         }
     };
     match doc {
@@ -85,7 +88,10 @@ fn raw_tokens(doc: &Value) -> Vec<RawToken> {
                     Value::Object(_) => {
                         let mut leaves = Vec::new();
                         flatten(v, k, &mut leaves);
-                        toks.push(RawToken { slot: k.clone(), leaves });
+                        toks.push(RawToken {
+                            slot: k.clone(),
+                            leaves,
+                        });
                     }
                     Value::Array(a) => push_array(k, a, &mut toks),
                     _ => flatten(v, k, &mut root),
@@ -96,7 +102,10 @@ fn raw_tokens(doc: &Value) -> Vec<RawToken> {
         _ => flatten(doc, "$value", &mut root),
     }
     if !root.is_empty() {
-        toks.push(RawToken { slot: "$".into(), leaves: root });
+        toks.push(RawToken {
+            slot: "$".into(),
+            leaves: root,
+        });
     }
     toks
 }
@@ -106,7 +115,9 @@ fn short_name<'a>(path: &'a str, slot: &str) -> &'a str {
     if slot == "$" {
         return path;
     }
-    path.strip_prefix(slot).and_then(|p| p.strip_prefix('.')).unwrap_or(path)
+    path.strip_prefix(slot)
+        .and_then(|p| p.strip_prefix('.'))
+        .unwrap_or(path)
 }
 
 /// Adds the anchor fields to the non-anchor tokens (see the module comment).
@@ -187,7 +198,10 @@ pub struct SchemaOptions {
 
 impl Default for SchemaOptions {
     fn default() -> Self {
-        SchemaOptions { anchors: true, pairs: true }
+        SchemaOptions {
+            anchors: true,
+            pairs: true,
+        }
     }
 }
 
@@ -297,9 +311,16 @@ fn find_pairs<'a>(docs: impl Iterator<Item = &'a Value>) -> (Vec<String>, Vec<f3
 impl Schema {
     /// Infers the schema from training inputs.
     pub fn fit<'a>(docs: impl Iterator<Item = &'a Value> + Clone, opts: SchemaOptions) -> Schema {
-        let anchors = if opts.anchors { find_anchors(docs.clone()) } else { Vec::new() };
-        let (pair_num, pair_num_scale, pair_cat) =
-            if opts.pairs { find_pairs(docs.clone()) } else { (Vec::new(), Vec::new(), Vec::new()) };
+        let anchors = if opts.anchors {
+            find_anchors(docs.clone())
+        } else {
+            Vec::new()
+        };
+        let (pair_num, pair_num_scale, pair_cat) = if opts.pairs {
+            find_pairs(docs.clone())
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
         let mut slots: Vec<String> = Vec::new();
         let mut slot_ix: HashMap<String, usize> = HashMap::new();
         let mut num_ix: HashMap<String, usize> = HashMap::new();
@@ -379,7 +400,12 @@ impl Schema {
         self.index.get_or_init(|| {
             let ix = |v: &[String]| v.iter().enumerate().map(|(i, s)| (s.clone(), i as u16)).collect();
             Index {
-                slot: self.slots.iter().enumerate().map(|(i, s)| (s.clone(), i as u32)).collect(),
+                slot: self
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.clone(), i as u32))
+                    .collect(),
                 num: ix(&self.num_fields),
                 cat: ix(&self.cat_fields),
                 pair_num: ix(&self.pair_num),
@@ -463,7 +489,13 @@ mod tests {
     #[test]
     fn one_token_per_entity() {
         let docs = game();
-        let s = Schema::fit(docs.iter(), SchemaOptions { anchors: false, pairs: false });
+        let s = Schema::fit(
+            docs.iter(),
+            SchemaOptions {
+                anchors: false,
+                pairs: false,
+            },
+        );
         let e = s.encode(&docs[0]);
         assert_eq!(e.slots.len(), 3); // player, two objects
         let e = s.encode(&docs[1]);
@@ -474,7 +506,13 @@ mod tests {
     #[test]
     fn anchors_are_singletons() {
         let docs = game();
-        let s = Schema::fit(docs.iter(), SchemaOptions { anchors: true, pairs: false });
+        let s = Schema::fit(
+            docs.iter(),
+            SchemaOptions {
+                anchors: true,
+                pairs: false,
+            },
+        );
         assert_eq!(s.anchors, vec!["$".to_string(), "player".to_string()]);
         assert!(s.num_fields.contains(&"objects[]~player.d.x".to_string()));
         // hp is not shared with the objects: no relation for it
@@ -484,7 +522,13 @@ mod tests {
     #[test]
     fn comparable_fields() {
         let docs = game();
-        let s = Schema::fit(docs.iter(), SchemaOptions { anchors: false, pairs: true });
+        let s = Schema::fit(
+            docs.iter(),
+            SchemaOptions {
+                anchors: false,
+                pairs: true,
+            },
+        );
         assert_eq!(s.pair_num, vec!["x".to_string(), "y".to_string()]);
         assert_eq!(s.pair_cat, vec!["name".to_string()]);
         let e = s.encode(&docs[0]);
@@ -503,7 +547,12 @@ mod tests {
 
     #[test]
     fn edge_cases() {
-        let docs = vec![json!({"a": [], "b": {"c": [1, [2, 3]]}, "flag": true}), json!([1, 2]), json!("text"), json!(null)];
+        let docs = [
+            json!({"a": [], "b": {"c": [1, [2, 3]]}, "flag": true}),
+            json!([1, 2]),
+            json!("text"),
+            json!(null),
+        ];
         let s = Schema::fit(docs.iter(), SchemaOptions::default());
         assert!(s.num_fields.contains(&"b.c[1][0]".to_string()));
         assert_eq!(s.encode(&docs[1]).slots.len(), 2);

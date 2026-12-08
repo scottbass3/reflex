@@ -73,7 +73,13 @@ pub struct Model {
 }
 
 /// Logits of encoded documents, chunks of 256 spread over `threads` threads.
-pub(crate) fn logits(net: &Net, schema: &Schema, docs: &[Encoded], dev: &Device, threads: usize) -> Result<Vec<Vec<f32>>> {
+pub(crate) fn logits(
+    net: &Net,
+    schema: &Schema,
+    docs: &[Encoded],
+    dev: &Device,
+    threads: usize,
+) -> Result<Vec<Vec<f32>>> {
     let chunks: Vec<&[Encoded]> = docs.chunks(256).collect();
     let per = chunks.len().div_ceil(threads.max(1)).max(1);
     let parts: Vec<Result<Vec<Vec<f32>>>> = std::thread::scope(|s| {
@@ -91,7 +97,9 @@ pub(crate) fn logits(net: &Net, schema: &Schema, docs: &[Encoded], dev: &Device,
                 })
             })
             .collect();
-        hs.into_iter().map(|h| h.join().expect("inference thread panicked")).collect()
+        hs.into_iter()
+            .map(|h| h.join().expect("inference thread panicked"))
+            .collect()
     });
     let mut out = Vec::with_capacity(docs.len());
     for p in parts {
@@ -108,7 +116,10 @@ pub(crate) fn softmax(logits: &[f32], temperature: f32) -> Vec<f32> {
 }
 
 pub(crate) fn argmax(v: &[f32]) -> u32 {
-    v.iter().enumerate().fold((0, f32::NEG_INFINITY), |b, (i, &x)| if x > b.1 { (i, x) } else { b }).0 as u32
+    v.iter()
+        .enumerate()
+        .fold((0, f32::NEG_INFINITY), |b, (i, &x)| if x > b.1 { (i, x) } else { b })
+        .0 as u32
 }
 
 fn meta(path: &Path, bytes: &[u8]) -> Result<(ModelInfo, Schema)> {
@@ -126,7 +137,10 @@ fn meta(path: &Path, bytes: &[u8]) -> Result<(ModelInfo, Schema)> {
 /// Reads the information and the schema of a model file without loading its weights.
 pub fn read_info(path: impl AsRef<Path>) -> Result<(ModelInfo, Schema)> {
     let path = path.as_ref();
-    let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_path_buf(), source })?;
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
     meta(path, &bytes)
 }
 
@@ -134,13 +148,22 @@ impl Model {
     pub(crate) fn from_parts(info: ModelInfo, schema: Schema, tensors: HashMap<String, Tensor>) -> Result<Model> {
         let dev = Device::Cpu;
         let net = Net::new(info.net.clone(), &schema, &Params::loaded(tensors.clone(), &dev))?;
-        Ok(Model { net, tensors, schema, info, dev })
+        Ok(Model {
+            net,
+            tensors,
+            schema,
+            info,
+            dev,
+        })
     }
 
     /// Loads a model file.
     pub fn load(path: impl AsRef<Path>) -> Result<Model> {
         let path = path.as_ref();
-        let bytes = std::fs::read(path).map_err(|source| Error::Io { path: path.to_path_buf(), source })?;
+        let bytes = std::fs::read(path).map_err(|source| Error::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
         let (info, schema) = meta(path, &bytes)?;
         let tensors = candle_core::safetensors::load_buffer(&bytes, &Device::Cpu)?;
         Model::from_parts(info, schema, tensors)
@@ -152,8 +175,10 @@ impl Model {
         let mut m = HashMap::new();
         m.insert("reflex.info".to_string(), serde_json::to_string(&self.info)?);
         m.insert("reflex.schema".to_string(), serde_json::to_string(&self.schema)?);
-        safetensors::serialize_to_file(&self.tensors, Some(m), path)
-            .map_err(|e| Error::Io { path: path.to_path_buf(), source: std::io::Error::other(e.to_string()) })
+        safetensors::serialize_to_file(&self.tensors, Some(m), path).map_err(|e| Error::Io {
+            path: path.to_path_buf(),
+            source: std::io::Error::other(e.to_string()),
+        })
     }
 
     pub fn info(&self) -> &ModelInfo {
@@ -193,7 +218,13 @@ impl Model {
     /// Decides for several inputs, on `threads` threads (0 = all cores).
     pub fn decide_batch(&self, inputs: &[Value], threads: usize) -> Result<Vec<Decision>> {
         let docs: Vec<Encoded> = inputs.iter().map(|v| self.schema.encode(v)).collect();
-        let l = logits(&self.net, &self.schema, &docs, &self.dev, crate::train::threads(threads))?;
+        let l = logits(
+            &self.net,
+            &self.schema,
+            &docs,
+            &self.dev,
+            crate::train::threads(threads),
+        )?;
         Ok(l.iter().map(|x| self.decision(x)).collect())
     }
 
@@ -201,10 +232,20 @@ impl Model {
     pub fn evaluate(&self, data: &Dataset, threads: usize) -> Result<Evaluation> {
         let labels = &self.info.labels;
         let ix: HashMap<&str, u32> = labels.iter().enumerate().map(|(i, l)| (l.as_str(), i as u32)).collect();
-        let known: Vec<_> = data.examples.iter().filter(|e| ix.contains_key(e.label.as_str())).collect();
+        let known: Vec<_> = data
+            .examples
+            .iter()
+            .filter(|e| ix.contains_key(e.label.as_str()))
+            .collect();
         let docs: Vec<Encoded> = known.iter().map(|e| self.schema.encode(&e.input)).collect();
         let gold: Vec<u32> = known.iter().map(|e| ix[e.label.as_str()]).collect();
-        let l = logits(&self.net, &self.schema, &docs, &self.dev, crate::train::threads(threads))?;
+        let l = logits(
+            &self.net,
+            &self.schema,
+            &docs,
+            &self.dev,
+            crate::train::threads(threads),
+        )?;
         let probs: Vec<Vec<f32>> = l.iter().map(|x| softmax(x, self.info.temperature)).collect();
         let pred: Vec<u32> = probs.iter().map(|p| argmax(p)).collect();
         let mut confusion = vec![vec![0usize; labels.len()]; labels.len()];
@@ -224,7 +265,6 @@ impl Model {
         })
     }
 }
-
 
 #[allow(dead_code)]
 fn _assert_send_sync() {

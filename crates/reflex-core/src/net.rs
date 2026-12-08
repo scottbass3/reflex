@@ -50,7 +50,9 @@ fn dropout(x: &Tensor, p: f32, mode: &Mode) -> Result<Tensor> {
         Mode::Train(rng) if p > 0.0 => {
             let mut rng = rng.borrow_mut();
             let keep = 1.0 / (1.0 - p);
-            let m: Vec<f32> = (0..x.elem_count()).map(|_| if rng.gen::<f32>() < p { 0.0 } else { keep }).collect();
+            let m: Vec<f32> = (0..x.elem_count())
+                .map(|_| if rng.gen::<f32>() < p { 0.0 } else { keep })
+                .collect();
             x * Tensor::from_vec(m, x.shape(), x.device())?
         }
         _ => Ok(x.clone()),
@@ -142,9 +144,15 @@ impl Batch {
                 mask: Tensor::from_vec(std::mem::take(&mut gmask[s]), (grows[s], nf), dev)?,
             });
         }
-        let perm: Vec<u32> =
-            tok_row.iter().map(|&(s, r)| if s == usize::MAX { 0 } else { (offset[s] + r) as u32 }).collect();
-        let rel = if pairs && schema.has_pairs() { Some(pair_tensor(docs, schema, t, dev)?) } else { None };
+        let perm: Vec<u32> = tok_row
+            .iter()
+            .map(|&(s, r)| if s == usize::MAX { 0 } else { (offset[s] + r) as u32 })
+            .collect();
+        let rel = if pairs && schema.has_pairs() {
+            Some(pair_tensor(docs, schema, t, dev)?)
+        } else {
+            None
+        };
         Ok(Batch {
             b,
             t,
@@ -209,7 +217,10 @@ struct Norm {
 
 impl Norm {
     fn new(d: usize, p: Params) -> Result<Self> {
-        Ok(Norm { w: p.get(d, "weight", Init::Const(1.0))?, b: p.get(d, "bias", Init::Const(0.0))? })
+        Ok(Norm {
+            w: p.get(d, "weight", Init::Const(1.0))?,
+            b: p.get(d, "bias", Init::Const(0.0))?,
+        })
     }
     // primitive ops, so that autograd goes through it
     fn forward(&self, x: &Tensor) -> Result<Tensor> {
@@ -265,7 +276,11 @@ impl Block {
         let h = self.heads;
         let dh = d / h;
         let y = self.ln1.forward(x)?;
-        let qkv = self.qkv.forward(&y)?.reshape((b, t, 3, h, dh))?.permute((2, 0, 3, 1, 4))?;
+        let qkv = self
+            .qkv
+            .forward(&y)?
+            .reshape((b, t, 3, h, dh))?
+            .permute((2, 0, 3, 1, 4))?;
         let q = qkv.get(0)?.contiguous()?;
         let k = qkv.get(1)?.contiguous()?;
         let v = qkv.get(2)?.contiguous()?;
@@ -285,7 +300,11 @@ impl Block {
             let dr = r.dim(3)?;
             let s = att.permute((0, 2, 1, 3))?.contiguous()?.matmul(r)?; // [B,T,H,dr]
             let s = s.permute((2, 0, 1, 3))?.contiguous()?.reshape((h, b * t, dr))?;
-            let ov = s.matmul(wv)?.broadcast_add(bv)?.reshape((h, b, t, dh))?.permute((1, 0, 2, 3))?;
+            let ov = s
+                .matmul(wv)?
+                .broadcast_add(bv)?
+                .reshape((h, b, t, dh))?
+                .permute((1, 0, 2, 3))?;
             o = (o + ov)?;
         }
         let o = o.transpose(1, 2)?.reshape((b, t, d))?;
@@ -322,19 +341,41 @@ impl Net {
         let slot = p.embedding("slot", schema.slots.len().max(1), d)?;
         let cls = p.get((1, 1, d), "cls", Init::Normal(0.02))?;
         let tok_mlp = if cfg.token_mlp {
-            Some((Norm::new(d, p.pp("tok_mlp.ln"))?, p.linear("tok_mlp.fc1", d, cfg.ff)?, p.linear("tok_mlp.fc2", cfg.ff, d)?))
+            Some((
+                Norm::new(d, p.pp("tok_mlp.ln"))?,
+                p.linear("tok_mlp.fc1", d, cfg.ff)?,
+                p.linear("tok_mlp.fc2", cfg.ff, d)?,
+            ))
         } else {
             None
         };
         let pair = if cfg.pair_rel {
-            Some((p.linear("pair.fc1", schema.pair_features(), PAIR_HIDDEN)?, p.linear("pair.fc2", PAIR_HIDDEN, PAIR_DIM)?))
+            Some((
+                p.linear("pair.fc1", schema.pair_features(), PAIR_HIDDEN)?,
+                p.linear("pair.fc2", PAIR_HIDDEN, PAIR_DIM)?,
+            ))
         } else {
             None
         };
-        let blocks = (0..cfg.layers).map(|i| Block::new(&cfg, p.pp(&format!("block{i}")))).collect::<Result<Vec<_>>>()?;
+        let blocks = (0..cfg.layers)
+            .map(|i| Block::new(&cfg, p.pp(&format!("block{i}"))))
+            .collect::<Result<Vec<_>>>()?;
         let ln_f = Norm::new(d, p.pp("ln_f"))?;
         let head = p.linear("head", d, cfg.n_labels)?;
-        Ok(Net { cfg, freq, num_w, num_b, cat, slot, cls, tok_mlp, pair, blocks, ln_f, head })
+        Ok(Net {
+            cfg,
+            freq,
+            num_w,
+            num_b,
+            cat,
+            slot,
+            cls,
+            tok_mlp,
+            pair,
+            blocks,
+            ln_f,
+            head,
+        })
     }
 
     /// Logits [B, n_labels].
@@ -365,8 +406,12 @@ impl Net {
         }
         let hnum = Tensor::cat(&parts, 0)?.index_select(&bt.perm, 0)?.reshape((b, t, d))?;
         let fc = bt.cat_ids.dim(2)?;
-        let hcat =
-            self.cat.forward(&bt.cat_ids.flatten_all()?)?.reshape((b, t, fc, d))?.broadcast_mul(&bt.cat_mask)?.sum(2)?;
+        let hcat = self
+            .cat
+            .forward(&bt.cat_ids.flatten_all()?)?
+            .reshape((b, t, fc, d))?
+            .broadcast_mul(&bt.cat_mask)?
+            .sum(2)?;
         let hslot = self.slot.forward(&bt.slots)?;
         let mut tok = ((hnum + hcat)? + hslot)?;
         if let Some((ln, fc1, fc2)) = &self.tok_mlp {

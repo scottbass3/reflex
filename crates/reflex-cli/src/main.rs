@@ -18,7 +18,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Train a model on JSON Lines examples: {"input": {...}, "label": "...", "group"?: "..."}
-    Train(TrainArgs),
+    Train(Box<TrainArgs>),
     /// Decide for each JSON input read line by line (stdin by default)
     Decide {
         model: PathBuf,
@@ -109,12 +109,29 @@ struct TrainArgs {
 impl TrainArgs {
     fn config(&self) -> Result<TrainConfig> {
         let Some(mut c) = TrainConfig::preset(&self.preset) else {
-            bail!("unknown preset {:?}, expected one of {:?}", self.preset, TrainConfig::PRESETS);
+            bail!(
+                "unknown preset {:?}, expected one of {:?}",
+                self.preset,
+                TrainConfig::PRESETS
+            );
         };
         macro_rules! set {
             ($($f:ident),*) => { $( if let Some(v) = self.$f { c.$f = v; } )* };
         }
-        set!(validation, threads, seed, max_steps, d, layers, heads, ff, sigma, dropout, noise, label_smoothing);
+        set!(
+            validation,
+            threads,
+            seed,
+            max_steps,
+            d,
+            layers,
+            heads,
+            ff,
+            sigma,
+            dropout,
+            noise,
+            label_smoothing
+        );
         set!(learning_rate, weight_decay, batch, patience);
         if self.max_minutes.is_some() {
             c.max_minutes = self.max_minutes;
@@ -130,7 +147,12 @@ fn train(a: &TrainArgs) -> Result<()> {
     let data = Dataset::from_jsonl(&a.data)?;
     let labels = data.labels();
     if !a.quiet {
-        eprintln!("{} examples, {} labels: {}", data.len(), labels.len(), labels.join(", "));
+        eprintln!(
+            "{} examples, {} labels: {}",
+            data.len(),
+            labels.len(),
+            labels.join(", ")
+        );
     }
     let quiet = a.quiet;
     let model = Trainer::new(cfg)
@@ -143,7 +165,9 @@ fn train(a: &TrainArgs) -> Result<()> {
             }
         })
         .fit(&data)?;
-    model.save(&a.out).with_context(|| format!("writing {}", a.out.display()))?;
+    model
+        .save(&a.out)
+        .with_context(|| format!("writing {}", a.out.display()))?;
     let r = model.info().report.clone().expect("trained model");
     let size = std::fs::metadata(&a.out).map(|m| m.len()).unwrap_or(0);
     eprintln!(
@@ -162,7 +186,9 @@ fn train(a: &TrainArgs) -> Result<()> {
 fn decide(model: &PathBuf, input: &Option<PathBuf>, timing: bool) -> Result<()> {
     let m = Model::load(model)?;
     let reader: Box<dyn BufRead> = match input {
-        Some(p) => Box::new(std::io::BufReader::new(std::fs::File::open(p).with_context(|| p.display().to_string())?)),
+        Some(p) => Box::new(std::io::BufReader::new(
+            std::fs::File::open(p).with_context(|| p.display().to_string())?,
+        )),
         None => Box::new(std::io::stdin().lock()),
     };
     let mut out = std::io::stdout().lock();
@@ -195,9 +221,15 @@ fn eval(model: &PathBuf, data: &PathBuf, threads: usize, json: bool) -> Result<(
     println!("examples        {}", ev.examples);
     println!("accuracy        {:.4}", ev.accuracy);
     println!("macro-F1        {:.4}", ev.macro_f1);
-    println!("calibration     {:.4} (expected calibration error)", ev.calibration_error);
+    println!(
+        "calibration     {:.4} (expected calibration error)",
+        ev.calibration_error
+    );
     if ev.unknown_labels > 0 {
-        println!("skipped         {} examples with a label the model does not know", ev.unknown_labels);
+        println!(
+            "skipped         {} examples with a label the model does not know",
+            ev.unknown_labels
+        );
     }
     let w = ev.labels.iter().map(|l| l.len()).max().unwrap_or(4).max(6);
     println!("\nconfusion (rows: true, columns: predicted)");
@@ -227,12 +259,28 @@ fn inspect(model: &PathBuf, json: bool) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&v)?);
         return Ok(());
     }
-    println!("{} ({}, written by reflex {})", model.display(), info.format, info.reflex_version);
+    println!(
+        "{} ({}, written by reflex {})",
+        model.display(),
+        info.format,
+        info.reflex_version
+    );
     println!("labels          {}", info.labels.join(", "));
     println!("entities        {}", schema.slots.join(", "));
-    println!("anchors         {}", if schema.anchors.is_empty() { "none".into() } else { schema.anchors.join(", ") });
+    println!(
+        "anchors         {}",
+        if schema.anchors.is_empty() {
+            "none".into()
+        } else {
+            schema.anchors.join(", ")
+        }
+    );
     let own: Vec<&String> = schema.num_fields.iter().filter(|f| !f.contains('~')).collect();
-    println!("numeric fields  {} ({} more relative to the anchors)", own.len(), schema.num_fields.len() - own.len());
+    println!(
+        "numeric fields  {} ({} more relative to the anchors)",
+        own.len(),
+        schema.num_fields.len() - own.len()
+    );
     println!("string fields   {}", schema.cat_fields.len());
     if info.net.pair_rel {
         let mut c = schema.pair_num.clone();
@@ -242,14 +290,20 @@ fn inspect(model: &PathBuf, json: bool) -> Result<()> {
         println!("pair relations  off");
     }
     let n = &info.net;
-    println!("network         d {}, {} layers, {} heads, ff {}", n.d, n.layers, n.heads, n.ff);
+    println!(
+        "network         d {}, {} layers, {} heads, ff {}",
+        n.d, n.layers, n.heads, n.ff
+    );
     println!("temperature     {:.2}", info.temperature);
     if let Some(r) = &info.report {
         println!(
             "training        {} examples ({} train, {} validation), {} steps, best at {}, {:.0} s, seed {}",
             r.examples, r.train, r.validation, r.steps, r.best_step, r.seconds, r.seed
         );
-        println!("validation      accuracy {:.4}, macro-F1 {:.4}", r.val_accuracy, r.val_macro_f1);
+        println!(
+            "validation      accuracy {:.4}, macro-F1 {:.4}",
+            r.val_accuracy, r.val_macro_f1
+        );
         println!("parameters      {}", r.params);
     }
     Ok(())
@@ -259,7 +313,12 @@ fn main() -> Result<()> {
     match Cli::parse().cmd {
         Cmd::Train(a) => train(&a),
         Cmd::Decide { model, input, timing } => decide(&model, &input, timing),
-        Cmd::Eval { model, data, threads, json } => eval(&model, &data, threads, json),
+        Cmd::Eval {
+            model,
+            data,
+            threads,
+            json,
+        } => eval(&model, &data, threads, json),
         Cmd::Inspect { model, json } => inspect(&model, json),
     }
 }
