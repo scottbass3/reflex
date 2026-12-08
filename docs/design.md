@@ -165,7 +165,7 @@ Inside the library:
 
 1. Crate name: `reflex` is taken on crates.io (a lexer). The repository can stay `reflex`;
    the crates need another name (`reflex-decide`, `reflexml`, ...).
-2. License: MIT, Apache-2.0, or both (the Rust norm).
+2. License: settled on 8 December 2026, `MIT OR Apache-2.0` (the Rust norm).
 3. Scope of 0.1: one categorical decision only, or several named outputs from the start.
 4. Python bindings (PyO3): most people who would train such a model work in Python. Now or
    after 0.1.
@@ -174,8 +174,8 @@ Inside the library:
 
 ## Done in 0.1 so far
 
-- Workspace with `reflex-core` (library) and `reflex-cli` (binary `reflex`), both
-  `publish = false` until the name and the license are settled.
+- Workspace with `reflex-core` (library) and `reflex-cli` (binary `reflex`), licensed
+  `MIT OR Apache-2.0`, both `publish = false` until the crate name is settled.
 - Schema inference, anchors, pair relations, network, data-parallel training with a seeded
   generator (reproducible), group-aware validation split, temperature calibration.
 - One-file model format (`reflex/1`), `Model::load/save/decide/decide_batch/evaluate`,

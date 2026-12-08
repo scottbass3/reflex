@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 repository = "https://github.com/scottbass3/reflex"
-# license: to be decided before the first release
+license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 reflex-core = { path = "crates/reflex-core" }
