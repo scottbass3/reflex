@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/reflex-core", "crates/reflex-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+repository = "https://github.com/scottbass3/reflex"
+# license: to be decided before the first release
+
+[workspace.dependencies]
+reflex-core = { path = "crates/reflex-core" }
+anyhow = "1"
+candle-core = "0.11.1"
+candle-nn = "0.11.1"
+clap = { version = "4", features = ["derive"] }
+rand = "0.8"
+safetensors = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+# tests and examples train small models: keep the tensor code fast in debug builds
+[profile.dev.package."*"]
+opt-level = 3

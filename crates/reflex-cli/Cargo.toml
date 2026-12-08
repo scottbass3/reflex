@@ -1,0 +1,18 @@
+[package]
+name = "reflex-cli"
+description = "Command line for reflex: train, decide, evaluate, inspect"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false # until the crate name and the license are settled
+
+[[bin]]
+name = "reflex"
+path = "src/main.rs"
+
+[dependencies]
+reflex-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
